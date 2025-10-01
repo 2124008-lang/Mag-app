@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>磁石ボールゲーム</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;700&display=swap" rel="stylesheet">
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            touch-action: none;
+            overflow: hidden;
+            background-color: #090a0f;
+        }
+        #game-container {
+            position: relative;
+            width: 100%;
+            max-width: 64rem;
+            aspect-ratio: 16 / 9;
+        }
+        canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            border-radius: 0.75rem;
+            box-shadow: 0 0 25px rgba(79, 70, 229, 0.5);
+        }
+        #backgroundCanvas {
+            background: radial-gradient(ellipse at bottom, #1b2735 0%, #090a0f 100%);
+            z-index: 1;
+        }
+        #gameCanvas {
+            background-color: transparent;
+            z-index: 2;
+            cursor: none;
+        }
+        .custom-cursor {
+            position: fixed;
+            width: 40px;
+            height: 40px;
+            border: 3px solid #f87171;
+            border-radius: 50%;
+            pointer-events: none;
+            transform: translate(-50%, -50%);
+            transition: transform 0.1s ease-out;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            font-weight: bold;
+            font-size: 1.2rem;
+            z-index: 10001;
+        }
+        .custom-cursor .n-pole { color: #f87171; }
+        .loader {
+            border-top-color: #3498db; -webkit-animation: spinner 1.5s linear infinite; animation: spinner 1.5s linear infinite;
+        }
+        @-webkit-keyframes spinner { 0% { -webkit-transform: rotate(0deg); } 100% { -webkit-transform: rotate(360deg); } }
+        @keyframes spinner { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        
+        #character-overlay {
+            position: fixed;
+            top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: center;
+            opacity: 0;
+            transform: scale(0.3);
+            transition: opacity 0.5s cubic-bezier(0.34, 1.56, 0.64, 1), transform 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+            pointer-events: none;
+            z-index: 9999;
+        }
+        #character-overlay.show {
+            opacity: 1;
+            transform: scale(1);
+        }
+        #character-svg {
+            width: 80%; max-width: 400px;
+            filter: drop-shadow(0 10px 20px rgba(0, 0, 0, 0.5));
+            animation: character-float 4s ease-in-out infinite;
+        }
+
+        #crack-overlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: url("data:image/svg+xml,%3Csvg width='100%' height='100%' xmlns='http://www.w3.org/2000/svg'%3E%3Cdefs%3E%3Cfilter id='fractal'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.005 0.005' numOctaves='3' result='noise'/%3E%3CfeDisplacementMap in='SourceGraphic' in2='noise' scale='50'/%3E%3C/filter%3E%3C/defs%3E%3Cg filter='url(%23fractal)'%3E%3Cline x1='50%' y1='50%' x2='10%' y2='10%' stroke='white' stroke-width='2'/%3E%3Cline x1='50%' y1='50%' x2='90%' y2='20%' stroke='white' stroke-width='2'/%3E%3Cline x1='50%' y1='50%' x2='20%' y2='90%' stroke='white' stroke-width='2'/%3E%3Cline x1='50%' y1='50%' x2='80%' y2='85%' stroke='white' stroke-width='2'/%3E%3C/g%3E%3C/svg%3E") center/cover no-repeat;
+            opacity: 0;
+            transition: opacity 0.2s;
+            pointer-events: none;
+            z-index: 9998;
+        }
+        #crack-overlay.show { opacity: 0.8; }
+        
+        #message-overlay {
+             z-index: 10000;
+        }
+
+        @keyframes character-float { 0%, 100% { transform: translateY(0px); } 50% { transform: translateY(-20px); } }
+        @keyframes shake { 0%, 100% { transform: translateX(0); } 10%, 30%, 50%, 70%, 90% { transform: translateX(-5px); } 20%, 40%, 60%, 80% { transform: translateX(5px); } }
+    </style>
+</head>
+<body class="bg-gray-900 text-white flex flex-col items-center justify-center min-h-screen p-4">
+
+    <div class="w-full max-w-4xl text-center mb-4 z-30">
+        <h1 class="text-4xl font-bold text-transparent bg-clip-text bg-gradient-to-r from-red-400 to-blue-500 mb-2">磁石ボールゲーム</h1>
+        <p class="text-gray-400">マウス（磁石）でボールをゴールまで導こう！壁に触れるとリセットされます。</p>
+    </div>
+
+    <div id="game-container">
+        <canvas id="backgroundCanvas"></canvas>
+        <canvas id="gameCanvas"></canvas>
+        <div id="message-overlay" class="absolute inset-0 flex-col items-center justify-center bg-black bg-opacity-70 rounded-xl hidden text-center p-4">
+            <h2 id="message-title" class="text-5xl font-bold mb-4"></h2>
+            <p id="message-text" class="text-xl mb-6"></p>
+            <button id="restart-button" class="px-8 py-3 bg-indigo-600 hover:bg-indigo-700 text-white font-bold rounded-lg shadow-lg transition-transform transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-opacity-50">もう一度挑戦</button>
+        </div>
+        <div id="loading-overlay" class="absolute inset-0 flex-col items-center justify-center bg-black bg-opacity-80 rounded-xl hidden text-center p-4 z-50">
+            <div class="loader ease-linear rounded-full border-8 border-t-8 border-gray-200 h-24 w-24 mb-4"></div>
+            <h2 class="text-2xl font-bold text-white">AIがステージを生成中...</h2>
+        </div>
+    </div>
+    
+    <div class="mt-4 text-center z-30">
+        <button id="generate-level-button" class="px-6 py-3 bg-green-600 hover:bg-green-700 text-white font-bold rounded-lg shadow-lg transition-transform transform hover:scale-105 focus:outline-none focus:ring-2 focus:ring-green-500 focus:ring-opacity-50">
+            ✨ AIで新しいステージを生成
+        </button>
+        <p id="api-error" class="text-red-400 mt-2 h-5"></p>
+    </div>
+    
+    <div id="custom-cursor" class="custom-cursor"><div class="n-pole">N</div></div>
+
+    <div id="crack-overlay"></div>
+    <div id="character-overlay">
+        <svg id="character-svg" viewBox="0 0 400 450" xmlns="http://www.w3.org/2000/svg">
+            <defs>
+                <linearGradient id="suit-grad" x1="0%" y1="0%" x2="100%" y2="0%">
+                    <stop offset="0%" style="stop-color:#2d3748;"/>
+                    <stop offset="50%" style="stop-color:#1a202c;"/>
+                    <stop offset="100%" style="stop-color:#2d3748;"/>
+                </linearGradient>
+                <radialGradient id="face-shine" cx="0.4" cy="0.3" r="0.7">
+                    <stop offset="0%" style="stop-color:#f7fafc;" stop-opacity="0.5"/>
+                    <stop offset="100%" style="stop-color:#f7fafc;" stop-opacity="0"/>
+                </radialGradient>
+                 <linearGradient id="hair-shine" x1="0" y1="0" x2="1" y2="1">
+                    <stop offset="0.3" stop-color="#4a5568"/>
+                    <stop offset="0.5" stop-color="#2d3748"/>
+                    <stop offset="0.7" stop-color="#1a202c"/>
+                </linearGradient>
+            </defs>
+            <g transform="translate(0, 20)">
+                <!-- Suit -->
+                <path d="M 50 150 C 40 300, 360 300, 350 150 L 320 120 L 250 150 L 200 130 L 150 150 L 80 120 Z" fill="url(#suit-grad)"/>
+                <path d="M 150 150 L 140 400 L 260 400 L 250 150 Z" fill="#1a202c"/>
+                <path d="M 160 125 C 180 145, 220 145, 240 125 L 220 115 C 210 125, 190 125, 180 115 Z" fill="#edf2f7"/>
+
+                <!-- Neck -->
+                <path d="M 160 100 C 150 140, 250 140, 240 100 Z" fill="#e2b9ac"/>
+                <path d="M 160 100 C 150 140, 250 140, 240 100 Z" fill="black" opacity="0.1"/>
+
+                <!-- Head -->
+                <path d="M 120 10 C 60 0, 40 100, 100 150 C 150 180, 250 180, 300 150 C 360 100, 340 0, 280 10 Z" fill="#f0dBC3"/>
+                <path d="M 120 10 C 60 0, 40 100, 100 150 C 150 180, 250 180, 300 150 C 360 100, 340 0, 280 10 Z" fill="url(#face-shine)"/>
+                
+                <!-- Hair -->
+                <path d="M 120 10 C 100 -10, 300 -10, 280 10 L 350 60 L 300 90 C 250 70, 150 70, 100 90 L 50 60 Z" fill="url(#hair-shine)"/>
+                <path d="M 50 60 C 20 80, 40 140, 80 130 L 100 90 Z" fill="#1a202c"/>
+                <path d="M 350 60 C 380 80, 360 140, 320 130 L 300 90 Z" fill="#1a202c"/>
+
+                <!-- Facial Features -->
+                <g transform="translate(0, 20)">
+                    <!-- Eyebrows -->
+                    <path d="M 130 65 Q 150 60, 170 68" fill="none" stroke="#2d3748" stroke-width="6" stroke-linecap="round"/>
+                    <path d="M 230 68 Q 250 60, 270 65" fill="none" stroke="#2d3748" stroke-width="6" stroke-linecap="round"/>
+                    
+                    <!-- Eyes -->
+                    <path d="M 135 80 C 150 90, 165 90, 175 80 C 165 75, 150 75, 135 80 Z" fill="#f7fafc"/>
+                    <circle cx="155" cy="82" r="5" fill="#4a5568"/>
+                    <circle cx="156" cy="81" r="1.5" fill="white"/>
+
+                    <path d="M 225 80 C 235 90, 250 90, 265 80 C 250 75, 235 75, 225 80 Z" fill="#f7fafc"/>
+                    <circle cx="245" cy="82" r="5" fill="#4a5568"/>
+                    <circle cx="246" cy="81" r="1.5" fill="white"/>
+                    
+                    <!-- Nose Shadow -->
+                    <path d="M 200 80 L 195 120 L 205 120 Z" fill="#000" opacity="0.05"/>
+                    <path d="M 180 120 C 195 115, 205 115, 220 120" fill="#000" opacity="0.05"/>
+
+                    <!-- Mouth -->
+                    <path d="M 180 135 Q 200 130, 220 135" fill="none" stroke="#8c4a4a" stroke-width="3" stroke-linecap="round"/>
+                </g>
+            </g>
+        </svg>
+    </div>
+
+    <script>
+        const gameCanvas = document.getElementById('gameCanvas');
+        const backgroundCanvas = document.getElementById('backgroundCanvas');
+        const gameContainer = document.getElementById('game-container');
+        const messageOverlay = document.getElementById('message-overlay'), messageTitle = document.getElementById('message-title'), messageText = document.getElementById('message-text');
+        const restartButton = document.getElementById('restart-button');
+        const customCursor = document.getElementById('custom-cursor');
+        const generateLevelButton = document.getElementById('generate-level-button');
+        const loadingOverlay = document.getElementById('loading-overlay'), apiErrorText = document.getElementById('api-error');
+        const characterOverlay = document.getElementById('character-overlay');
+        const crackOverlay = document.getElementById('crack-overlay');
+
+        const BASE_WIDTH = 1280, BASE_HEIGHT = 720;
+        let gameState = 'playing', pulseFactor = 0, animationFrameId;
+        const magnet = { x: 0, y: 0, strength: 1000 };
+        let ball = { x: 50, y: 50, radius: 12, vx: 0, vy: 0, friction: 0.97 };
+        const initialBallState = { ...ball };
+        const goal = { x: 0, y: 0, radius: 40 };
+        let walls = [{ isOuter: true }, { x: 200, y: 0, width: 30, height: 400 }, { x: 200, y: 500, width: 30, height: 220 }, { x: 450, y: 150, width: 30, height: 570 }, { x: 450, y: 0, width: 400, height: 30 }, { x: 850, y: 100, width: 30, height: 400 }, { x: 700, y: 600, width: 300, height: 30 }, { x: 1050, y: 0, width: 30, height: 500 }];
+        let scaledWalls = [], stars = [], NUM_STARS = 200;
+
+        function init() {
+            createStars();
+            resizeCanvas();
+            window.addEventListener('resize', resizeCanvas);
+            gameContainer.addEventListener('mousemove', updateMagnetPosition);
+            gameContainer.addEventListener('touchmove', updateMagnetPosition, { passive: false });
+            restartButton.addEventListener('click', restartGame);
+            generateLevelButton.addEventListener('click', generateLevelWithAI);
+            gameLoop();
+        }
+
+        function createStars() { for (let i = 0; i < NUM_STARS; i++) stars.push({ x: Math.random(), y: Math.random(), radius: Math.random() * 1.5, alpha: Math.random() * 0.5 + 0.5, vx: (Math.random() - 0.5) * 0.1, vy: (Math.random() - 0.5) * 0.1 }); }
+
+        function resizeCanvas() {
+            const rect = gameContainer.getBoundingClientRect();
+            [gameCanvas, backgroundCanvas].forEach(c => { c.width = rect.width; c.height = rect.height; });
+            goal.x = gameCanvas.width - goal.radius - 30; goal.y = gameCanvas.height - goal.radius - 30;
+            const scaleX = gameCanvas.width / BASE_WIDTH, scaleY = gameCanvas.height / BASE_HEIGHT;
+            scaledWalls = walls.map(w => ({
+                isOuter: w.isOuter,
+                x: w.isOuter ? 0 : w.x * scaleX,
+                y: w.isOuter ? 0 : w.y * scaleY,
+                width: w.isOuter ? gameCanvas.width : w.width * scaleX,
+                height: w.isOuter ? gameCanvas.height : w.height * scaleY
+            }));
+            initialBallState.x = 50 * scaleX; initialBallState.y = 50 * scaleY;
+            ball.x = initialBallState.x; ball.y = initialBallState.y;
+        }
+
+        function restartGame() {
+            ball.x = initialBallState.x; ball.y = initialBallState.y;
+            ball.vx = 0; ball.vy = 0;
+            messageOverlay.classList.add('hidden');
+            characterOverlay.classList.remove('show');
+            crackOverlay.classList.remove('show');
+            
+            if (gameState !== 'playing') {
+                gameState = 'playing';
+            }
+        }
+
+        function update() {
+            if (gameState !== 'playing') return;
+            updateBallPhysics();
+            updateStarPositions();
+            pulseFactor = (Math.sin(Date.now() / 500) + 1) / 2;
+        }
+
+        function handleCollision() {
+            if (gameState !== 'playing') return;
+            gameState = 'gameOver';
+            gameContainer.style.animation = 'shake 0.5s';
+            setTimeout(() => gameContainer.style.animation = '', 500);
+            showMessage('GAME OVER', '壁にぶつかってしまいました。');
+            crackOverlay.classList.add('show');
+            setTimeout(() => { characterOverlay.classList.add('show'); }, 300);
+        }
+        
+        function draw() {
+            const gCtx = gameCanvas.getContext('2d');
+            const bgCtx = backgroundCanvas.getContext('2d');
+            drawBackground(bgCtx);
+            drawGame(gCtx);
+        }
+        
+        function gameLoop() {
+            update();
+            draw();
+            animationFrameId = requestAnimationFrame(gameLoop);
+        }
+
+        function updateMagnetPosition(e) { e.preventDefault(); const rect = gameCanvas.getBoundingClientRect(); const touch = e.touches ? e.touches[0] : e; magnet.x = touch.clientX - rect.left; magnet.y = touch.clientY - rect.top; customCursor.style.left = `${touch.clientX}px`; customCursor.style.top = `${touch.clientY}px`; }
+        function showMessage(title, text) { messageTitle.textContent = title; messageText.textContent = text; messageOverlay.classList.remove('hidden'); messageOverlay.classList.add('flex'); }
+
+        function updateBallPhysics() {
+            const dx = magnet.x - ball.x; const dy = magnet.y - ball.y;
+            const distanceSq = dx * dx + dy * dy;
+            if (distanceSq > 1) { const distance = Math.sqrt(distanceSq); const force = magnet.strength / distanceSq; ball.vx += (dx / distance) * force; ball.vy += (dy / distance) * force; }
+            ball.vx *= ball.friction; ball.vy *= ball.friction;
+            const speed = Math.sqrt(ball.vx * ball.vx + ball.vy * ball.vy);
+            const maxSpeed = 15;
+            if (speed > maxSpeed) { ball.vx = (ball.vx / speed) * maxSpeed; ball.vy = (ball.vy / speed) * maxSpeed; }
+            ball.x += ball.vx; ball.y += ball.vy;
+            checkCollisions();
+        }
+        function updateStarPositions() { stars.forEach(star => { star.x += star.vx / BASE_WIDTH; star.y += star.vy / BASE_HEIGHT; if (star.x < 0) star.x = 1; if (star.x > 1) star.x = 0; if (star.y < 0) star.y = 1; if (star.y > 1) star.y = 0; }); }
+        
+        function checkCollisions() {
+            if (gameState !== 'playing') return;
+            scaledWalls.forEach(wall => {
+                if (wall.isOuter) { if (ball.x - ball.radius < 0 || ball.x + ball.radius > wall.width || ball.y - ball.radius < 0 || ball.y + ball.radius > wall.height) handleCollision(); }
+                else { const cX = Math.max(wall.x, Math.min(ball.x, wall.x + wall.width)), cY = Math.max(wall.y, Math.min(ball.y, wall.y + wall.height)); if ((ball.x - cX)**2 + (ball.y - cY)**2 < ball.radius**2) handleCollision(); }
+            });
+            
+            const dx = ball.x - goal.x;
+            const dy = ball.y - goal.y;
+            const distance = Math.sqrt(dx*dx + dy*dy);
+
+            if (distance < goal.radius) { 
+                gameState = 'cleared'; 
+                showMessage('CLEAR!', 'おめでとうございます！ゴールに到達しました。'); 
+            }
+        }
+        
+        function drawBackground(ctx) {
+            ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            ctx.fillStyle = '#090a0f'; ctx.fillRect(0,0, ctx.canvas.width, ctx.canvas.height);
+            stars.forEach(star => { ctx.beginPath(); ctx.arc(star.x * ctx.canvas.width, star.y * ctx.canvas.height, star.radius, 0, Math.PI * 2); ctx.fillStyle = `rgba(255, 255, 255, ${star.alpha})`; ctx.fill(); });
+        }
+        
+        function drawGame(ctx) {
+            ctx.clearRect(0, 0, ctx.canvas.width, ctx.canvas.height);
+            
+            const goalX = goal.x;
+            const goalY = goal.y;
+            const goalRadius = goal.radius;
+            const rotation = (Date.now() / 2000); 
+
+            ctx.save();
+            ctx.translate(goalX, goalY);
+            
+            const pulseRadius = goalRadius * (1 + Math.sin(Date.now() / 300) * 0.1);
+            const pulseGrad = ctx.createRadialGradient(0, 0, 0, 0, 0, pulseRadius);
+            pulseGrad.addColorStop(0, 'rgba(147, 197, 253, 0)');
+            pulseGrad.addColorStop(0.8, 'rgba(147, 197, 253, 0.5)');
+            pulseGrad.addColorStop(1, 'rgba(147, 197, 253, 0)');
+            ctx.fillStyle = pulseGrad;
+            ctx.fillRect(-pulseRadius, -pulseRadius, pulseRadius * 2, pulseRadius * 2);
+
+            ctx.rotate(rotation);
+            for (let i = 0; i < 12; i++) {
+                ctx.beginPath();
+                ctx.moveTo(0, 0);
+                ctx.arc(0, 0, goalRadius, (i * Math.PI) / 6, ((i + 0.5) * Math.PI) / 6);
+                ctx.closePath();
+                ctx.fillStyle = i % 2 === 0 ? 'rgba(255, 255, 255, 0.8)' : 'rgba(56, 189, 248, 0.8)';
+                ctx.fill();
+            }
+
+            ctx.restore();
+
+            ctx.fillStyle = '#1e293b';
+            ctx.font = 'bold 20px Inter';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.shadowColor = '#fff';
+            ctx.shadowBlur = 10;
+            ctx.fillText('GOAL', goalX, goalY);
+            ctx.shadowBlur = 0;
+
+
+            // 壁の描画
+            ctx.shadowColor = '#6366f1'; ctx.shadowBlur = 10 + pulseFactor * 10;
+            scaledWalls.forEach(wall => {
+                if (!wall.isOuter) { const wg = ctx.createLinearGradient(wall.x, wall.y, wall.x, wall.y + wall.height); wg.addColorStop(0, '#312e81'); wg.addColorStop(1, '#4f46e5'); ctx.fillStyle = wg; ctx.fillRect(wall.x, wall.y, wall.width, wall.height); }
+            });
+            ctx.shadowColor = 'transparent'; ctx.shadowBlur = 0; ctx.strokeStyle = `rgba(199, 210, 254, ${0.5 + pulseFactor * 0.5})`; ctx.lineWidth = 1.5;
+            scaledWalls.forEach(wall => { if (!wall.isOuter) ctx.strokeRect(wall.x, wall.y, wall.width, wall.height); });
+
+            // ボールの描画
+            ctx.beginPath(); ctx.arc(ball.x, ball.y, ball.radius, 0, Math.PI * 2);
+            const grad = ctx.createRadialGradient(ball.x - ball.radius/3, ball.y - ball.radius/3, 1, ball.x, ball.y, ball.radius);
+            grad.addColorStop(0, '#f1f5f9'); grad.addColorStop(1, '#94a3b8');
+            ctx.fillStyle = grad; ctx.fill(); ctx.strokeStyle = '#475569'; ctx.lineWidth = 1; ctx.stroke();
+            const angle = Math.atan2(magnet.y - ball.y, magnet.x - ball.x);
+            const eyeOR = ball.radius * 0.3, pupOR = ball.radius * 0.45;
+            const eyeX = ball.x + Math.cos(angle) * eyeOR, eyeY = ball.y + Math.sin(angle) * eyeOR;
+            const eyeS = ball.radius * 0.6, pupS = ball.radius * 0.3, gliS = ball.radius * 0.15;
+            ctx.fillStyle = 'white'; ctx.beginPath(); ctx.arc(eyeX, eyeY, eyeS, 0, Math.PI * 2); ctx.fill();
+            const pupX = ball.x + Math.cos(angle) * pupOR, pupY = ball.y + Math.sin(angle) * pupOR;
+            ctx.fillStyle = '#1e293b'; ctx.beginPath(); ctx.arc(pupX, pupY, pupS, 0, Math.PI * 2); ctx.fill();
+            const gliX = pupX + Math.cos(angle - Math.PI/4) * (pupS * 0.4), gliY = pupY + Math.sin(angle - Math.PI/4) * (pupS * 0.4);
+            ctx.fillStyle = 'white'; ctx.beginPath(); ctx.arc(gliX, gliY, gliS, 0, Math.PI * 2); ctx.fill();
+        }
+        
+        async function generateLevelWithAI() {
+            loadingOverlay.classList.remove('hidden'); loadingOverlay.classList.add('flex');
+            apiErrorText.textContent = '';
+            const apiKey = ""; const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+            const systemPrompt = `あなたは、賢いゲームレベルデザイナーです。以下のルールに従って、長くて面白い迷路の壁の配置を生成してください。 ルール： - ${BASE_WIDTH}x${BASE_HEIGHT}ピクセルの広大なゲームエリアを想定してください。 - プレイヤーは左上(約50,50)からスタートし、右下(約${BASE_WIDTH-50},${BASE_HEIGHT-50})のゴールを目指します。 - スタートからゴールまで到達可能な、長く曲がりくねった経路を必ず一つ作成してください。 - 難易度は、簡単すぎず、難しすぎないように調整してください。 - 出力は、壁を表すJavaScriptオブジェクトの配列のみを、JSON形式で返してください。他のテキストや説明は一切含めないでください。 - 各オブジェクトは { "x": number, "y": number, "width": number, "height": number } という形式です。 - 配列には10から20個の壁オブジェクトを含めてください。`;
+            const userQuery = "新しい磁石ボールゲームの長く、複雑なステージを作成してください。";
+            const payload = { contents: [{ parts: [{ text: userQuery }] }], systemInstruction: { parts: [{ text: systemPrompt }] }, generationConfig: { responseMimeType: "application/json", responseSchema: { type: "ARRAY", items: { type: "OBJECT", properties: { x: { type: "NUMBER" }, y: { type: "NUMBER" }, width: { type: "NUMBER" }, height: { type: "NUMBER" } }, required: ["x", "y", "width", "height"]
+
